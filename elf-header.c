@@ -19,67 +19,94 @@ int main(int argc, char *argv[])
     
 
     int file_descriptor = open(argv[1], O_RDONLY);
+
     if (file_descriptor == -1 )
     {
         perror("open");
         return 1;
     }
     struct   stat info;
-     if (fstat(file_descriptor,  &info) ==-1)
-     {
-        printf("%d", errno);
-        close (file_descriptor);
-     }
-     printf("%d", info.st_size );
+
+    if (fstat(file_descriptor,  &info) ==-1)
+    {
+       printf("%d", errno);
+       close (file_descriptor);
+       return 1;
+    }
+   
 
 
-     const char *map = mmap(NULL, info.st_size, PROT_READ, MAP_SHARED, file_descriptor, 0);
+    const char *map = mmap(NULL, info.st_size, PROT_READ, MAP_SHARED, file_descriptor, 0);
+    if (map == MAP_FAILED) {
+      perror("mmap");
+      close(file_descriptor);
+      return 1;
+    }
   
-    printf("path: %s\n", argv[1]);
     Elf64_Ehdr *header;
 	header = (Elf64_Ehdr *)map;
-    printf("Magic:");
+
+
+  printf("ELF Header:\n");
+
+
+ if (header->e_ident[EI_MAG0] != ELFMAG0 || header->e_ident[EI_MAG1] != ELFMAG1 ||header->e_ident[EI_MAG2] != ELFMAG2 || header->e_ident[EI_MAG3] != ELFMAG3) {
+        fprintf(stderr, "Not an ELF file\n");
+        munmap((void *)map, info.st_size);
+        close(file_descriptor);
+  return 1;
+ }
+
+   printf("Magic:   ");
    for (int i  =0 ; i < 16 ; i ++)
-   {
-    printf(" %02x", header->e_ident[i]);
+   { 
+     printf(" %02x", header->e_ident[i]);
    }
-       printf("\n");
+    printf("\n");
 
      
-    printf("Class: %s\n",(header->e_ident[EI_CLASS] == ELFCLASS64) ? "64-bit" : "32-bit");
-    printf("Data:  %s\n",(header->e_ident[EI_DATA] == ELFDATA2LSB  ) ? "little-endian" : "big-endian"); 
-    printf("Version:  %s\n",(header->e_ident[EI_VERSION] == EV_CURRENT   ) ? "1" : "unkown"); 
-     switch (header->e_machine) {
-                    case EM_X86_64: printf("Machine: x86_64\n"); break;
-                    case EM_386:    printf("Machine: i386\n"); break;
-                    case EM_ARM:    printf("Machine: ARM\n"); break;
-                    default:        printf("Machine: unknown (%d)\n", header->e_machine);
-      }
+    printf("%-33s  %s\n","Class:", (header->e_ident[EI_CLASS] == ELFCLASS64) ? "64-bit" : "32-bit");
+    printf("%-32s   %s\n", "Data", (header->e_ident[EI_DATA] == ELFDATA2LSB  ) ? "little-endian" : "big-endian"); 
+    printf("%-32s   %s\n","Version: ", (header->e_ident[EI_VERSION] == EV_CURRENT   ) ? "1" : "unkown"); 
+    switch (header->e_machine) {
+                    case EM_X86_64: printf("Machine: %32s\n", "x86_64"); break;
+                    case EM_386:    printf("Machine: %32s\n", "i386"); break;
+                    case EM_ARM:    printf("Machine: %32s\n", "ARM"); break;
+                    default:        printf("Machine: %34s  %d\n","unknown ", header->e_machine);
+    }
     
     switch(header->e_ident[EI_OSABI]) {
-        case ELFOSABI_SYSV:    printf("OS/ABI: UNIX - System V\n"); break;
-        case ELFOSABI_LINUX:   printf("OS/ABI: Linux\n"); break;
-        default:               printf("OS/ABI: Unknown (%d)\n", header->e_ident[EI_OSABI]); break;
+        case ELFOSABI_SYSV:    printf("OS/ABI:  %41s\n", "UNIX - System V"); break;
+        case ELFOSABI_LINUX:   printf("OS/ABI:  %41s\n", "Linux"); break;
+        default:               printf("OS/ABI:  %41s  %d ", " Unknown", header->e_ident[EI_OSABI]); break;
     }
-   printf("ABI Version: %d\n", header->e_ident[EI_ABIVERSION]);
+    printf("ABI Version: %23d\n", header->e_ident[EI_ABIVERSION]);
 
    switch(header->e_type) {
-        case ET_EXEC: printf("Type: EXEC (Executable file)\n"); break;
-        case ET_DYN:  printf("Type: DYN (Shared object / PIE)\n"); break;
-        default:      printf("Type: Unknown (%d)\n", header->e_type); break;
+        case ET_NONE:  printf("Type: %48s\n", "NONE (No file type)");     break;
+        case ET_EXEC:  printf("Type: %54s  \n", "EXEC (Executable file)"); break;
+        case ET_DYN:   printf("Type: %54s  \n", "DYN (Shared object / PIE)"); break;
+        case ET_REL:   printf("Type: %54s\n", "REL (Relocatable file)");   break;
+        case ET_CORE:  printf("Type: %54s\n", "CORE (Core dump)");  break;
+        default:       printf("Type: %50s  %d \n", "Unknown", header->e_type); break;
     }
-  printf("Entry point address: 0x%lx\n", header->e_entry);
-  printf("Start of program headers:          %ld\n", header->e_phoff );//64 (bytes into file)
-  printf("Start of section headers:          %ld\n", header->e_shoff );//156712 (bytes into file)
-  printf("Flags:                             %0x%x\n", header->e_flags );//0x0
-  printf("Size of this header:               %ld\n", header->e_ehsize );//64 (bytes)
-  printf("Size of program headers:           %ld\n", header-> e_phentsize);//56 (bytes)
-  printf("Number of program headers:         %ld\n", header->e_phnum );//14
-  printf("Size of section headers:           %ld\n", header->e_shentsize );//64 (bytes)
-  printf("Number of section headers:         %ld\n", header->e_shnum );//30
-  printf("Section header string table index: %ld\n", header->e_shstrndx );
-    
+
+    printf("Entry point address:               0x%lx\n", header->e_entry);
+    printf("Start of program headers:          %lu\n", header->e_phoff);
+    printf("Start of section headers:          %lu\n", header->e_shoff);
+    printf("Flags:                             0x%x\n", header->e_flags );
+    printf("Size of this header:               %u\n", header->e_ehsize);
+    printf("Size of program headers:           %u\n", header->e_phentsize);
+    printf("Number of program headers:         %u\n", header->e_phnum);
+    printf("Size of section headers:           %u\n", header->e_shentsize);
+    printf("Number of section headers:         %u\n", header->e_shnum);
+    printf("Section header string table index: %u\n", header->e_shstrndx);
+
+    printf("\n");
+
    
+    munmap((void *)map, info.st_size);
+   close(file_descriptor);
   return 0;
 
 
